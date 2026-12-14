@@ -1,0 +1,11 @@
+# Agent framework (Hugging Face): CodeAgent, @tool, LiteLLMModel
+smolagents==1.26.0
+
+# Connector that LiteLLMModel uses to talk to the AI model (Gemini)
+litellm==1.113.0
+
+# Search engine that DuckDuckGoSearchTool (web_search) uses
+ddgs==9.16.1
+
+# Reads GEMINI_API_KEY from the .env file
+python-dotenv==1.2.4
