@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 KEEP_LAST = 1    # keep the newest step complete
 MAX_CHARS = 500  # older observations are cut to this length (Trade off: # If we cut too much (MAX_CHARS too small), Model may forget useful facts. 500 is a good start.)
 MAX_STEPS = 5
+NUM_RETRIES = 5  # if the model is busy, try again up to 5 times
 MAX_RESULTS = 5
 GEMINI_MODEL_FLASH_LITE = "gemini/gemini-3.5-flash-lite"
 
@@ -31,7 +32,9 @@ class MyAgent:
 
     def init_agent(self, model_id, max_steps):
         # We get to work with model - of google, we connect agent to work with model - we do it by connector   The Model (the brain): Gemini, through connector LiteLLM
-        self.model = LiteLLMModel(model_id=model_id)
+        self.model = LiteLLMModel(model_id=model_id,
+                                  num_retries=NUM_RETRIES,
+                                  retry_strategy="exponential_backoff_retry")  # wait longer before each new try
 
         self.agent = CodeAgent(model=self.model,
                                max_steps=max_steps,  # to keep less steps, less expensive

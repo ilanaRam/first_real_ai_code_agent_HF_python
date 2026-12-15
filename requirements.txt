@@ -9,3 +9,6 @@ ddgs==9.16.1
 
 # Reads GEMINI_API_KEY from the .env file
 python-dotenv==1.2.4
+
+# LiteLLM uses it to try again when the model is busy
+tenacity==9.2.1
