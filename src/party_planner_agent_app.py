@@ -1,10 +1,18 @@
-# to create agent that can write python code
-from smolagents import CodeAgent, DuckDuckGoSearchTool
+# ---------------------------
+# I use platform HF (Hugging Face) - it is AI platform for many packages that make easy to create, manage and hande agents
+# I use a package (class or set of classes) smolagents of the HF that specializes in agents that write and execute Python code snippets,
+# offering sandboxed execution for security, local or API-based language models
+# ---------------------------
+from my_tools import *
+from smolagents import CodeAgent
+from smolagents import DuckDuckGoSearchTool # it is a class that runs a tool: 'web_search' that reads the web_page and gives only a title, a link and a short piece of text for each result.
+from smolagents import VisitWebpageTool # it is a class that runs a tool: 'visit_webpage' that reads the web_page opens the link and reads the whole page, for example a full list of 100 party songs. So it is useful for your playlist.
+
 # package LiteLLMModel is python package of smolagents framework that gives us connector capability, to connect to model.
 # to connect to AI company model we need a connector as each AI company "talk" slightly differently.
 from smolagents import LiteLLMModel
 # to convert custom func to a tool
-from smolagents import tool
+from smolagents import tool, Tool
 from smolagents.memory import ActionStep
 # to load variables from .env file
 from dotenv import load_dotenv
@@ -14,31 +22,44 @@ from dotenv import load_dotenv
 # from huggingface_hub import login
 # login()
 # to make the agent's work more effective, short, less expensive (less tokens)
-KEEP_LAST = 1    # keep the newest step complete
-MAX_CHARS = 500  # older observations are cut to this length (Trade off: # If we cut too much (MAX_CHARS too small), Model may forget useful facts. 500 is a good start.)
-MAX_STEPS = 5
-NUM_RETRIES = 5  # if the model is busy, try again up to 5 times
+KEEP_LAST = 1       # keep the newest step complete
+MAX_CHARS = 500     # older observations are cut to this length (Trade off: # If we cut too much (MAX_CHARS too small), Model may forget useful facts. 500 is a good start.)
+MAX_STEPS = 8
+NUM_RETRIES = 2     # if the model is busy, try again up to 2 times (less time means get to use backup model sooner
 MAX_RESULTS = 5
-GEMINI_MODEL_FLASH_LITE = "gemini/gemini-3.5-flash-lite"
+MODEL_TIMEOUT = 30  # seconds to wait for one answer from the model
+GEMINI_MODEL_FLASH_LITE = "gemini/gemini-3.1-flash-lite"
+BACKUP_GEMINI_MODEL_FLASH_LITE = "gemini/gemini-3.5-flash-lite"
 
 # reads GEMINI_API_KEY from the .env file
 load_dotenv()
+
+
+
 
 class MyAgent:
     def __init__(self):
         self.model = None
         self.agent = None
+        self.verbosity_level = 0
 
+    def init_agent(self,
+                   model_id: str,
+                   backup_model_id: str,
+                   max_steps: int,
+                   verbosity_level: int):
 
-    def init_agent(self, model_id, max_steps):
         # We get to work with model - of google, we connect agent to work with model - we do it by connector   The Model (the brain): Gemini, through connector LiteLLM
         self.model = LiteLLMModel(model_id=model_id,
                                   num_retries=NUM_RETRIES,
-                                  retry_strategy="exponential_backoff_retry")  # wait longer before each new try
+                                  retry_strategy="exponential_backoff_retry",# wait longer before each new try
+                                  timeout=MODEL_TIMEOUT,
+                                  fallbacks=[backup_model_id])
 
         self.agent = CodeAgent(model=self.model,
                                max_steps=max_steps,  # to keep less steps, less expensive
                                step_callbacks=[self.shorten_old_steps], # shorten the memory after each step
+                               verbosity_level = verbosity_level,
                                tools=[])  # initiate with empty tools list , then add upon use
         print("Just printing the tools that empty agent already has by default even before we added any tools")
 
@@ -62,11 +83,6 @@ class MyAgent:
         # therefore I cannot delete the first and the default dict XXX - I will loose the final_answer tool -> model will have no way to finish, it will run till MAX_STEPS (5) and finish without any
         # good answer
 
-
-    def run_agent(self, prompt):
-        # here we run the agent with prompt
-        return self.agent.run(prompt)
-
     def add_tools(self, tool_list: list) -> None:
         # 1. save the initial tool stored in the dict by HF smolagents framework
         final_answer = self.agent.tools["final_answer"]
@@ -89,34 +105,10 @@ class MyAgent:
             ):
                 step.observations = step.observations[:MAX_CHARS] + " ...[shortened]"
 
-    # custom tool to suggest a menu based on the occasion
-    # How does tool work:
-    # @tool reads your function and writes a description for the AI model:
-    # - the function name
-    # - every parameter (self is a python object and therefore a parameter but the model can't give it so if a function is a tool then delete self) , with its type and its description from the docstring
-    # Then the model reads this description and decides how to call the tool.
-    # will be called a name: suggest_menu (as this is the name of the function)
-    @tool
-    def suggest_menu(occasion: str) -> str:
-        """
-        Suggests a menu based on the occasion.
 
-        Args:
-            occasion (str): The type of party. One of: "casual", "formal", "superhero".
-                            Any other value returns a custom menu.
-
-        Returns:
-            str: A short description of the menu.
-        """
-        if occasion == "casual":
-            return "Pizza, snacks, and drinks."
-        elif occasion == "formal":
-            return "3-course dinner with wine and dessert."
-        elif occasion == "superhero":
-            return "Buffet with high-energy and healthy food."
-        else:
-            return "Custom menu for the butler."
-
+    def run_agent(self, prompt):
+        # here we run the agent with prompt
+        return self.agent.run(prompt)
 
 
 
@@ -128,38 +120,28 @@ if __name__ == '__main__':
     # If we set agent to use too few tokens (MAX_CHARS too small) - it will be cheaper but the model might not understand us, model may forget useful facts. 500 is a good start.
     agent_class_obj = MyAgent()
     agent_class_obj.init_agent(model_id = GEMINI_MODEL_FLASH_LITE,
-                               max_steps = MAX_STEPS)
+                               backup_model_id=BACKUP_GEMINI_MODEL_FLASH_LITE,
+                               max_steps = MAX_STEPS,
+                               verbosity_level=2)
     # add a tool to perform specific action - our agent will have to search web to find answer to our question that is why we add a tool DuckDuckGoSearchTool
     # if you use smolagents framework to create your agent then it adds to each dict of tools also the tool called: final_answer by default, so smolagents dict never empty.
     # using this line: self.tools.setdefault("final_answer", FinalAnswerTool())
     # So even with tools=[], your agent has 1 tool ---> tools = {"final_answer": FinalAnswerTool}
     # tools is a dict !
-    agent_class_obj.add_tools([DuckDuckGoSearchTool(max_results=MAX_RESULTS), # name of this tool is web_search() known to HF smolagents
-                               agent_class_obj.suggest_menu])       # name: suggest_menu (from the function name)
+    agent_class_obj.add_tools([
+                               DuckDuckGoSearchTool(max_results=MAX_RESULTS), # name of this tool is web_search() known to HF smolagents
+                               VisitWebpageTool(),
+                               suggest_menu,
+                               catering_service_tool,
+                               SuperheroPartyThemeTool()
+                              ])
+
 
     # parameters for custom tool (or any other tool) we give in the 'prompt' !!! and then the model when calls the tools decides what parameter to deliver
-    prompt = ("Search the web and give me a numbered list of 10 songs (title + artist) where each song on a new line"
-              "for an elegant party at Wayne's mansion (Batman's house). "
-              "Also suggest a menu for a formal party.")
+    prompt = "Give me the best playlist for a party at the Wayne's mansion. The party idea is a 'villain masquerade' theme"
 
     output = agent_class_obj.run_agent(prompt)
+    print("*" * 15 + " OUTPUT "+"*" * 15)
     print(output)
+    print("*" * 15 + " THE END " + "*" * 15)
 
-    # I got:
-    # Menu for a formal party:
-    # 3-course dinner with wine and dessert.
-    # [Step 2: Duration 2.01 seconds| Input tokens: 5,649 | Output tokens: 281]
-    # Songs for an elegant party at Wayne's mansion:
-    # 1. 'Take Five' by The Dave Brubeck Quartet
-    # 2. 'Autumn Leaves' by Cannonball Adderley
-    # 3. 'Fly Me to the Moon' by Frank Sinatra
-    # 4. 'Round Midnight' by Thelonious Monk
-    # 5. 'Moanin'' by Art Blakey & The Jazz Messengers
-    # 6. 'Blue in Green' by Miles Davis
-    # 7. 'My Funny Valentine' by Chet Baker
-    # 8. 'Caravan' by Duke Ellington
-    # 9. 'Feeling Good' by Nina Simone
-    # 10. 'Night and Day' by Ella Fitzgerald
-    #
-    # Menu for a formal party:
-    # 3-course dinner with wine and dessert.
