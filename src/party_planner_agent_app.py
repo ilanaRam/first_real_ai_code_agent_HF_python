@@ -14,6 +14,11 @@ from smolagents import LiteLLMModel
 # to convert custom func to a tool
 from smolagents import tool, Tool
 from smolagents.memory import ActionStep
+
+# telemetry: records what the agent does and sends it to the Langfuse site
+from langfuse import get_client
+from openinference.instrumentation.smolagents import SmolagentsInstrumentor
+
 # to load variables from .env file
 from dotenv import load_dotenv
 # HF (hugging face) is an ai platform that gives a lot of services, login gives ability to get the services. login() asks for a token and waits (spends time) if in future we decide use it we can ommit
@@ -34,7 +39,11 @@ BACKUP_GEMINI_MODEL_FLASH_LITE = "gemini/gemini-3.5-flash-lite"
 # reads GEMINI_API_KEY from the .env file
 load_dotenv()
 
-
+# for Telemetrics - record all agent does - by sending it ot Langfuse claude that will show it all
+# connects to Langfuse with the keys
+langfuse = get_client()
+# from now on, records every agent step
+SmolagentsInstrumentor().instrument()
 
 
 class MyAgent:
@@ -144,4 +153,6 @@ if __name__ == '__main__':
     print("*" * 15 + " OUTPUT "+"*" * 15)
     print(output)
     print("*" * 15 + " THE END " + "*" * 15)
+
+    langfuse.flush()  # send all the data before the program ends
 

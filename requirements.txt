@@ -15,3 +15,9 @@ tenacity==9.2.1
 
 # VisitWebpageTool uses it to change web pages (HTML) to simple text (Markdown)
 markdownify==1.2.4
+
+# Langfuse: site that saves and shows what the agent did (telemetry)
+langfuse==5.3.0
+
+# Records the steps of smolagents agents
+openinference-instrumentation-smolagents==0.1.56
