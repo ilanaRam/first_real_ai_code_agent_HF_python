@@ -280,3 +280,69 @@ The contract also requires **4 attributes**, so the model knows how to use the t
 |--------------|---------------|-----|
 | Class tool (e.g. `DuckDuckGoSearchTool`) | **With `()`**: `DuckDuckGoSearchTool()` or `DuckDuckGoSearchTool(max_results=5)` | A class is only a blueprint. `()` creates the object from it. |
 | Function tool (with `@tool`) | **Without `()`**: `suggest_menu` | `@tool` already made it an object. With `()`, we would run the function and add its result (a `str`, from the return type hint) instead of the tool. |
+
+---
+
+## Q11: When should I use `ToolCallingAgent` and when `CodeAgent`?
+
+**A:** Use `ToolCallingAgent` for simple actions (call a tool and get the result), and `CodeAgent` when the agent must work with the results (combine, calculate, filter or compare).
+
+---
+
+## Q12: When should we add instructions to the agent, and when should we put them in the prompt?
+
+**A:** We add instructions to the agent (`instructions=...`) when they are relevant to all the tasks and prompts this agent gets. If an instruction is only for one specific task, we put it in the prompt.
+
+Instructions about one tool go in the tool itself: every tool we write must have a docstring that explains what the tool does, which inputs it gets (and their allowed values), and what output it returns. In a class tool, we write this in `description`, `inputs` and `output_type`.
+
+---
+
+## Q13: What is an abstract class, and what is `ABC`?
+
+**A:** An **abstract class** is a parent class that we can't create an object from. It has at least one **abstract method**: a method that the parent only declares, and each child class must implement.
+
+`ABC` (Abstract Base Class) is Python's class for this, from the `abc` module. We need **both** parts:
+
+- `(ABC)`: the class inherits from `ABC`, so Python checks the abstract methods.
+- `@abstractmethod`: marks each method that the child must implement.
+
+An abstract class can also have normal methods. The children get them from the parent and don't need to write them again.
+
+**Example from my code** (`src/my_agents.py`, shortened):
+
+```python
+from abc import ABC, abstractmethod
+
+
+class MyBaseAgent(ABC):
+    def init_agent(self, model_id: str, backup_model_id: str):
+        self.model = LiteLLMModel(model_id=model_id, ...)
+        self.agent = self.create_agent()   # runs the child's method
+
+    @abstractmethod
+    def create_agent(self):
+        """Each child class must write (implement) its own create_agent() according to agent type"""
+
+    def run_agent(self, prompt):           # normal method: the children get it
+        return self.agent.run(prompt)
+
+
+class MyCodeAgent(MyBaseAgent):
+    def create_agent(self) -> CodeAgent:
+        return CodeAgent(model=self.model, ...)
+
+
+class MyToolCallAgent(MyBaseAgent):
+    def create_agent(self) -> ToolCallingAgent:
+        return ToolCallingAgent(model=self.model, ...)
+```
+
+Both agents share the same `init_agent()` and `run_agent()`. Only `create_agent()` is different, because each child creates another type of agent.
+
+**What happens if a child forgets `create_agent()`?** Python gives an error as soon as we try to create the object:
+
+```
+TypeError: Can't instantiate abstract class MyCodeAgent without an implementation for abstract method 'create_agent'
+```
+
+We get the same error if we try to create the parent itself with `MyBaseAgent()`.

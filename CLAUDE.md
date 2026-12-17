@@ -4,7 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A learning project: one smolagents `CodeAgent` in `src/app.py`, plus the owner's Q&A study notes in `NOTES.md`.
+A learning project: two smolagents party-planner agents (a `CodeAgent` and a `ToolCallingAgent`), plus the owner's Q&A study notes in `NOTES.md`.
+
+- `src/my_app.py`: the entry point. Loads `.env`, starts Langfuse, holds the model ids and the prompts.
+- `src/my_agents.py`: the agent classes and their settings (`MAX_STEPS`, `MAX_CHARS`, ...).
+- `src/my_tools.py`: the custom tools.
 
 ## Commands
 
@@ -12,21 +16,25 @@ Python 3.12, Windows. Call the venv's Python directly:
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements.txt
-.venv\Scripts\python.exe src\app.py
+.venv\Scripts\python.exe src\my_app.py
 ```
 
-Running the app needs `GEMINI_API_KEY` in `.env`. It makes real Gemini calls (free tier, with usage limits) and real web searches.
+To choose which agent runs, comment / uncomment `print_output(code_agent())` or `print_output(tool_calling_agent())` at the end of `my_app.py`.
 
-There are no tests, linter or build step yet.
+`.env` needs `GEMINI_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL`. A run makes real Gemini calls (free tier, with usage limits) and real web searches, and sends traces to Langfuse.
 
-## How the agent works
+There are no tests, linter or build step yet. To check the code without Gemini calls, set `LANGFUSE_TRACING_ENABLED=false`, import `my_app` and replace `MyBaseAgent.run_agent` with a fake.
 
-- **Model:** `LiteLLMModel` connects the agent to Gemini. To switch provider, change the `model_id` string (`"provider/model"`) and the API key in `.env`.
-- **Setup order:** `init_agent()` creates the agent with `tools=[]`, then `add_tools()` sets the tools, then `run_agent()` runs the prompt.
-- **`add_tools()` replaces, it does not add.** It builds a new `agent.tools` dict and keeps only `final_answer` from the old one. A second call drops the tools from the first call. `final_answer` must stay, because the model uses it to end the loop.
-- **`suggest_menu` has no `self` on purpose.** It is inside the class, but `@tool` turns it into a tool object, and `@tool` fails on an untyped `self`. Its docstring and type hints are what the model reads to choose arguments.
-- **`shorten_old_steps()`** is a step callback that saves tokens. After each step it cuts the observations of older steps to `MAX_CHARS` and leaves the newest `KEEP_LAST` steps complete.
-- **Code execution:** no `executor_type` is set, so smolagents uses `"local"`. The Python code that the model writes runs on this machine, not in a separate sandbox.
+## How the agents work
+
+- **`MyBaseAgent` is an abstract class (`ABC`)** with the shared code. `init_agent()` creates the model and then calls `create_agent()`, the abstract method. Each child (`MyCodeAgent`, `MyToolCallAgent`) implements it and returns its own agent type, instructions and tools.
+- **Tools** are passed to `tools=[...]` in each child's `create_agent()`. smolagents adds `final_answer` by itself; the model uses it to end the loop, so do not replace the `agent.tools` dict later.
+- **Custom tools:** `@tool` functions go in the list without `()`, `Tool` classes with `()`. The model reads the docstring and type hints (or `description` and `inputs`) to choose arguments.
+- **Model:** `LiteLLMModel` connects to Gemini, with a timeout, retries and a backup model (`fallbacks`). To switch provider, change the model ids in `my_app.py` (`"provider/model"`) and the API key in `.env`.
+- **Long errors in the output do not always mean a crash.** LiteLLM prints the full traceback of a failed attempt even when the backup model then succeeds. `CodeAgent` with Gemini has failed this way with `MALFORMED_FUNCTION_CALL`. Check whether the next step starts.
+- **`shorten_old_steps()`** is a step callback that saves tokens. After each step it cuts the observations of older steps to `MAX_CHARS` and leaves the newest `KEEP_LAST` steps complete. `CodeAgent` can keep full results in Python variables; `ToolCallingAgent` cannot, so for it the cut text is lost.
+- **Telemetry:** `load_dotenv()` must run before `get_client()`, because Langfuse reads its keys from the environment. `langfuse.flush()` is in `finally`, so the data is sent even if a run fails.
+- **Code execution:** `MyCodeAgent` sets no `executor_type`, so smolagents uses `"local"`. The Python code that the model writes runs on this machine, not in a separate sandbox. `MyToolCallAgent` only calls tools.
 
 ## NOTES.md
 
